@@ -124,6 +124,40 @@
 .check--opt { border-style: dashed; }
 .check .field__err { margin-left: 36px; }
 
+/* documentos para subir (paso 4) */
+.ups { display: grid; gap: 4px; }
+.up__t { display: block; margin-bottom: 8px; font-size: .82rem; font-weight: 700; color: var(--navy-900); }
+.field .up__box {
+  position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 14px; align-items: center;
+  margin: 0; padding: 12px 14px; border-radius: 14px;
+  border: 1.5px dashed #9fb3d9; background: #f5f8ff; cursor: pointer;
+  transition: border-color .2s, background-color .2s;
+}
+.field .up__box:hover { border-color: var(--navy-900); background: #fff; }
+.field .up__in { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.up__box:has(.up__in:focus-visible) { outline: 3px solid var(--aqua-400); outline-offset: 2px; }
+.up__ico {
+  width: 56px; height: 56px; border-radius: 12px; overflow: hidden;
+  display: grid; place-items: center; background: var(--navy-900); color: #fff;
+  font-size: 1.7rem; font-weight: 900; line-height: 1;
+}
+.up__ico img { width: 100%; height: 100%; object-fit: cover; }
+.up__ico--pdf { font-size: .8rem; letter-spacing: .08em; }
+.up__txt { display: grid; gap: 2px; min-width: 0; }
+.up__txt b { font-size: .95rem; color: var(--navy-900); }
+.up__txt small { font-size: .78rem; font-weight: 500; color: var(--ink-soft); overflow-wrap: anywhere; }
+.up.is-busy .up__box { opacity: .65; cursor: progress; }
+.field.up.is-ready .up__box { border-style: solid; border-color: #0f7a3a; background: #fff; }
+.up.is-ready .up__ico { background: #0f7a3a; }
+.field.up.has-error .up__box { border-style: solid; border-color: var(--red-600); }
+.up__help, .up__quitar {
+  display: inline-block; margin: 8px 14px 0 0; padding: 0; border: 0; background: none;
+  font-size: .78rem; font-weight: 700; color: var(--blue-700); text-underline-offset: 3px; cursor: pointer;
+}
+.up__quitar { color: var(--red-700); text-decoration: underline; }
+.up__quitar[hidden] { display: none; }
+.up__note { margin: 4px 0 18px; font-size: .8rem; color: var(--ink-soft); }
+
 .firma input { font-size: 1.15rem; font-style: italic; font-weight: 700; }
 .firma__note { margin-top: 8px; font-size: .78rem; color: var(--ink-soft); }
 
@@ -144,14 +178,14 @@
   background: repeating-linear-gradient(90deg, var(--red-600) 0 16px, #fff 16px 20px, var(--blue-600) 20px 36px, #fff 36px 40px);
   transition: width .8s var(--ease-out);
 }
-.lane-steps__list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 10px; }
+.lane-steps__list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 10px; }
 .lane-steps__list li {
   display: grid; gap: 2px;
   font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .02em;
   color: var(--ink-mute); transition: color .3s;
 }
 .lane-steps__list li span { font-size: .62rem; font-weight: 600; }
-.lane-steps__list li:nth-child(2), .lane-steps__list li:nth-child(3) { text-align: center; }
+.lane-steps__list li:nth-child(n+2):nth-child(-n+4) { text-align: center; }
 .lane-steps__list li:last-child { text-align: right; }
 .lane-steps__list li.is-on { color: var(--navy-900); }
 .lane-steps__list li.is-on span { color: var(--red-600); }
@@ -270,10 +304,15 @@
   .ins-grid:has(.field--s) { grid-template-columns: minmax(0, 1fr) 96px; gap: 0 10px; }
   .ins-side { grid-template-columns: minmax(0, 1fr); }
   .ins-side__box ul { display: none; }
-  .lane-steps__list li { font-size: .62rem; }
+  /* cinco tramos en un celular: letra angosta para que "Documentos" no choque con "Acudiente" */
+  .lane-steps__list { column-gap: 4px; }
+  .lane-steps__list li { font-size: .6rem; font-stretch: 72%; letter-spacing: 0; }
   .paso-nav { flex-wrap: wrap; }
   .paso-nav .btn--lg { flex: 1 1 auto; }
   .ins-done__docs ul { grid-template-columns: minmax(0, 1fr); }
   .check label { font-size: .84rem; }
   .docdlg__foot .btn { flex: 1 1 auto; }
+}
+@media (max-width: 360px) {
+  .lane-steps__list li { font-size: .5rem; }
 }

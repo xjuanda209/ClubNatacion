@@ -36,15 +36,18 @@
     matricula: { pendiente: 'Pendiente', activo: 'Activo', retirado: 'Retirado' },
     clase_gratis: { nueva: 'Nueva', contactada: 'Contactada', agendada: 'Agendada', asistio: 'Asistió', descartada: 'Descartada' },
   };
+  // Instructivo 2027: los tres primeros se suben en la página; los demás llegan por WhatsApp.
   const DOCUMENTOS = {
-    hoja_vida: 'Hoja de vida', identidad: 'Documento de identidad', eps: 'Certificado EPS', identidad_acudiente: 'Documento del acudiente',
-    paz_salvo: 'Paz y salvo (club anterior)', pago: 'Soportes de pago', certificado_medico: 'Certificado médico', foto: 'Foto fondo blanco',
-    reglamento_firmado: 'Reglamento firmado',
+    identidad: 'Documento de identidad', eps: 'Certificado EPS', identidad_acudiente: 'Documento del acudiente',
+    pago: 'Soportes de pago', certificado_medico: 'Certificado médico 2027', reglamento_firmado: 'Reglamento firmado (recomendado)',
   };
+  // nombre del archivo descargado, como lo pide el instructivo: "DOCUMENTO IDENTIDAD NOMBRE APELLIDO"
+  const NOMBRE_ARCHIVO = { identidad: 'DOCUMENTO IDENTIDAD', eps: 'EPS', identidad_acudiente: 'DOCUMENTO ACUDIENTE' };
   const ACCIONES = {
     login: 'Entró al panel', login_fallido: 'Intento de entrada fallido', logout: 'Salió', configurar: 'Creó la cuenta',
     configurar_fallido: 'Código de configuración incorrecto', cambio_clave: 'Cambió la contraseña', crear: 'Creó un registro',
     ver: 'Consultó un registro', editar: 'Editó un registro', eliminar: 'Eliminó un registro', exportar: 'Exportó datos',
+    ver_archivo: 'Descargó un documento',
   };
 
   /** Campos por tipo: [nombre, etiqueta, clase de control, opciones] */
@@ -234,7 +237,7 @@
         h('td', { class: 'col-sec' }, PROGRAMAS[r.programa] || r.programa),
         h('td', { class: 'col-sec' }, SEDES[r.sede] || r.sede),
         h('td', null, h('span', { class: `chip chip--${r.estado}` }, ESTADOS[r.tipo][r.estado] || r.estado)),
-        h('td', { class: 'col-sec num' }, esMat ? `${r.documentos_recibidos} / ${Object.keys(DOCUMENTOS).length}` : (r.celular || '')),
+        h('td', { class: 'col-sec num' }, esMat ? `${r.documentos_recibidos} / ${r.documentos_obligatorios}` : (r.celular || '')),
         h('td', { class: 'col-sec num' }, dia(r.creado)));
       return tr;
     }));
@@ -296,8 +299,17 @@
         tipoFicha === 'matricula' && h('label', { class: 'casilla casilla--pago' },
           h('input', { type: 'checkbox', name: 'matricula_pagada', checked: registro.matricula_pagada }),
           'Matrícula pagada (si no está marcada, aparece como "Debe matrícula")'),
-        tipoFicha === 'matricula' && h('div', { class: 'docs' }, Object.entries(DOCUMENTOS).map(([clave, texto]) => h('label', { class: 'casilla' },
-          h('input', { type: 'checkbox', name: `doc_${clave}`, checked: registro.documentos[clave] }), texto))),
+        tipoFicha === 'matricula' && h('div', { class: 'docs' }, Object.entries(DOCUMENTOS)
+          .filter(([clave]) => clave !== 'identidad_acudiente' || registro.es_menor)
+          .map(([clave, texto]) => {
+            const archivo = (registro.archivos || []).find((a) => a.tipo === clave);
+            return h('div', { class: 'doc' },
+              h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: `doc_${clave}`, checked: registro.documentos[clave] }), texto),
+              archivo && h('button', { type: 'button', class: 'b b--line', 'data-archivo': clave, 'data-formato': archivo.formato },
+                `Descargar ${archivo.formato === 'pdf' ? 'PDF' : 'foto'}`));
+          })),
+        tipoFicha === 'matricula' && (registro.archivos || []).length > 0 && h('p', { class: 'docs__nota' },
+          'Los documentos subidos en la página se descargan en este equipo: bórralos cuando termines de revisarlos.'),
         h('label', { 'data-campo': 'notas' }, 'Notas internas', notas)));
 
       const a = registro.aceptaciones || {};
@@ -411,6 +423,27 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+
+  // Documentos subidos con la matrícula: se piden con la sesión y se guardan con su nombre.
+  async function bajarArchivo(tipoDoc, formato) {
+    if (!actual) return;
+    errorDeFicha('');
+    try {
+      const r = await fetch(`/api/admin/inscripciones/${actual.id}/archivos/${tipoDoc}`, { credentials: 'same-origin', cache: 'no-store' });
+      if (r.status === 401) { mostrarEntrada(false, 'Tu sesión terminó. Entra de nuevo.'); return; }
+      if (!r.ok) { const d = await r.json().catch(() => ({})); errorDeFicha(d.error || 'No se pudo descargar el documento.'); return; }
+      const d = actual.datos;
+      const nombre = `${NOMBRE_ARCHIVO[tipoDoc]} ${d.nombres || ''} ${d.apellidos || ''}`
+        .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+      descargar(`${nombre}.${formato === 'pdf' ? 'pdf' : 'jpg'}`, r.headers.get('Content-Type') || 'application/octet-stream', await r.blob());
+    } catch (e) {
+      errorDeFicha('Sin conexión con el servidor.');
+    }
+  }
+  cuerpoFicha.addEventListener('click', (e) => {
+    const boton = e.target instanceof Element ? e.target.closest('[data-archivo]') : null;
+    if (boton) bajarArchivo(boton.dataset.archivo, boton.dataset.formato);
+  });
 
   // Derecho de acceso: copia de todo lo que el club tiene de una persona.
   q('#bDescargar').addEventListener('click', () => {

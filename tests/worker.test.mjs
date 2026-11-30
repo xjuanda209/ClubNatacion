@@ -4,7 +4,7 @@ import worker from '../src/worker.mjs';
 import { LEGAL } from '../src/legal.mjs';
 import { huellaLegal } from '../scripts/legal.mjs';
 import {
-  ADMIN, ORIGEN, SETUP_TOKEN, claseGratis, conAdmin, crearCliente, crearEnv, matriculaAdulto, matriculaMenor,
+  ADMIN, JPG, ORIGEN, PDF, SETUP_TOKEN, VERSIONES, claseGratis, conAdmin, crearCliente, crearEnv, matriculaAdulto, matriculaMenor,
 } from './ayuda.mjs';
 
 const request = (path, method = 'GET') => new Request(`${ORIGEN}${path}`, { method });
@@ -44,7 +44,7 @@ test('todas las respuestas de la API llevan cabeceras de seguridad', async () =>
   assert.match(r.headers.get('content-security-policy'), /default-src 'none'/);
   assert.match(r.headers.get('strict-transport-security'), /max-age=31536000/);
   assert.equal(r.headers.get('access-control-allow-origin'), null, 'sin CORS: solo el propio sitio');
-  assert.deepEqual(r.datos.versiones, { politica: '2026-11', reglamento: '2026', instructivo: '2026' });
+  assert.deepEqual(r.datos.versiones, VERSIONES);
 });
 
 test('sin MASTER_KEY el servicio se niega a funcionar (no guarda nada sin cifrar)', async (t) => {
@@ -75,7 +75,7 @@ test('matrícula de un menor: se guarda cifrada y con la prueba de autorización
   assert.equal(fila.estado, 'pendiente');
   assert.equal(fila.es_menor, 1);
   assert.equal(fila.origen, 'web');
-  assert.equal(fila.reglamento_version, '2026');
+  assert.equal(fila.reglamento_version, '2027');
   assert.equal(fila.reglamento_hash, LEGAL.reglamento.sha256);
   assert.equal(fila.instructivo_hash, LEGAL.instructivo.sha256);
   assert.equal(fila.politica_hash, LEGAL.politica.sha256);
@@ -351,7 +351,7 @@ test('CRUD completo del administrador y registro de actividad', async () => {
   assert.equal(ficha.datos.condiciones_salud, 'Asma leve.\nUsa inhalador.');
   assert.equal(ficha.aceptaciones.firma_nombre, 'Laura Gómez');
   assert.equal(ficha.aceptaciones.firma_documento, '43123456');
-  assert.equal(ficha.consentimiento.reglamento, '2026');
+  assert.equal(ficha.consentimiento.reglamento, '2027');
 
   // editar (rectificación)
   const cambios = { ...ficha.datos, celular: '3001110000', eps: 'Sanitas' };
@@ -366,7 +366,8 @@ test('CRUD completo del administrador y registro de actividad', async () => {
   assert.equal(despues.datos.eps, 'Sanitas');
   assert.equal(despues.notas, 'Pagó matrícula');
   assert.equal(despues.documentos.identidad, true);
-  assert.equal(despues.documentos.foto, false);
+  assert.equal(despues.documentos.pago, false);
+  assert.equal(despues.documentos.foto, undefined, 'la foto ya no se pide en 2027');
   assert.equal(despues.documentos.inventado, undefined);
   assert.equal(despues.aceptaciones.firma_nombre, 'Laura Gómez', 'la prueba de autorización no se pierde al editar');
   assert.ok(!todoLoGuardado(env).includes('Sanitas'));
@@ -458,4 +459,103 @@ test('los errores internos no filtran detalles', async (t) => {
   assert.deepEqual(Object.keys(r.datos), ['error']);
   assert.ok(!r.datos.error.includes('auditoria'));
   assert.equal(registrado.length, 1);
+});
+
+/* ---------- documentos de la matrícula (instructivo 2027) ---------- */
+const contar = (env, tabla) => env.DB.cruda.prepare(`SELECT COUNT(*) AS n FROM ${tabla}`).get().n;
+
+test('documentos: se guardan cifrados y partidos, y solo el administrador los descarga', async () => {
+  const env = crearEnv();
+  const admin = await conAdmin(env);
+  // una foto de ~150 KB para que se guarde en varias partes
+  const grande = Buffer.concat([JPG.subarray(0, 4), Buffer.alloc(150 * 1024, 'FOTO-DE-PRUEBA ')]);
+  const r = await crearCliente(env, { ip: '198.51.100.80' }).pedir('/api/inscripciones', {
+    method: 'POST', body: matriculaMenor(), archivos: { identidad: grande, eps: PDF, identidad_acudiente: JPG },
+  });
+  assert.equal(r.status, 201);
+
+  const archivos = env.DB.cruda.prepare('SELECT tipo, formato, tamano, partes FROM archivos ORDER BY tipo').all();
+  assert.deepEqual(archivos.map((a) => [a.tipo, a.formato]), [['eps', 'pdf'], ['identidad', 'jpg'], ['identidad_acudiente', 'jpg']]);
+  assert.ok(archivos.find((a) => a.tipo === 'identidad').partes > 1, 'un archivo grande se parte en varias filas');
+  assert.equal(contar(env, 'archivo_partes'), archivos.reduce((s, a) => s + a.partes, 0));
+  const guardado = JSON.stringify(env.DB.cruda.prepare('SELECT contenido FROM archivo_partes').all());
+  for (const secreto of ['FOTO-DE-PRUEBA', 'CERTIFICADO-EPS', Buffer.from('FOTO-DE-PRUEBA FOTO').toString('base64').slice(0, 16), 'JVBERi0']) {
+    assert.ok(!guardado.includes(secreto), `"${secreto}" quedó legible en la base de datos`);
+  }
+
+  // la ficha dice qué se subió y los marca como recibidos
+  const ficha = (await admin.pedir('/api/admin/inscripciones/1')).datos.inscripcion;
+  assert.deepEqual(ficha.archivos.map((a) => a.tipo).sort(), ['eps', 'identidad', 'identidad_acudiente']);
+  assert.equal(ficha.documentos.identidad && ficha.documentos.eps && ficha.documentos.identidad_acudiente, true);
+  assert.equal(ficha.documentos.pago, false);
+  const fila = (await admin.pedir('/api/admin/inscripciones')).datos.inscripciones[0];
+  assert.deepEqual([fila.documentos_recibidos, fila.documentos_obligatorios], [3, 5], 'faltan el pago y el certificado médico');
+
+  // descarga: idéntico al original y siempre como archivo adjunto
+  const foto = await admin.pedir('/api/admin/inscripciones/1/archivos/identidad');
+  assert.equal(foto.status, 200);
+  assert.equal(foto.headers.get('content-type'), 'image/jpeg');
+  assert.match(foto.headers.get('content-disposition'), /^attachment/);
+  assert.equal(foto.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(foto.headers.get('cache-control'), 'no-store');
+  assert.ok(Buffer.from(foto.datos).equals(grande));
+  const pdf = await admin.pedir('/api/admin/inscripciones/1/archivos/eps');
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.ok(Buffer.from(pdf.datos).equals(PDF));
+  assert.ok(JSON.stringify(env.DB.cruda.prepare("SELECT * FROM auditoria WHERE accion = 'ver_archivo'").all()).includes('identidad'));
+
+  // sin sesión no hay documentos; tampoco por otro método ni con rutas inventadas
+  const anonimo = crearCliente(env, { ip: '198.51.100.81' });
+  assert.equal((await anonimo.pedir('/api/admin/inscripciones/1/archivos/identidad')).status, 401);
+  assert.equal((await admin.pedir('/api/admin/inscripciones/1/archivos/identidad', { method: 'DELETE' })).status, 405);
+  assert.equal((await admin.pedir('/api/admin/inscripciones/1/archivos/foto')).status, 404);
+  assert.equal((await admin.pedir('/api/admin/inscripciones/9/archivos/eps')).status, 404);
+
+  // eliminar el registro borra también sus documentos
+  assert.equal((await admin.pedir('/api/admin/inscripciones/1', { method: 'DELETE' })).status, 200);
+  assert.equal(contar(env, 'archivos'), 0);
+  assert.equal(contar(env, 'archivo_partes'), 0);
+});
+
+test('documentos: se exigen y solo se aceptan fotos o PDF de hasta 3 MB', async () => {
+  const env = crearEnv();
+  const enviar = (body, archivos, ip) => crearCliente(env, { ip }).pedir('/api/inscripciones', { method: 'POST', body, archivos });
+
+  const sinNada = await enviar(matriculaMenor(), null, '198.51.100.90');
+  assert.equal(sinNada.status, 422);
+  assert.deepEqual(Object.keys(sinNada.datos.errores).sort(), ['archivo_eps', 'archivo_identidad', 'archivo_identidad_acudiente']);
+
+  const disfrazado = await enviar(matriculaMenor(), { identidad: Buffer.from('<html><script>alert(1)</script></html>'), eps: PDF, identidad_acudiente: JPG }, '198.51.100.91');
+  assert.equal(disfrazado.status, 422);
+  assert.deepEqual(Object.keys(disfrazado.datos.errores), ['archivo_identidad']);
+
+  const pesado = Buffer.concat([JPG.subarray(0, 4), Buffer.alloc(3 * 1024 * 1024)]);
+  const muyGrande = await enviar(matriculaMenor(), { identidad: pesado, eps: PDF, identidad_acudiente: JPG }, '198.51.100.92');
+  assert.equal(muyGrande.status, 422);
+  assert.match(muyGrande.datos.errores.archivo_identidad, /3 MB/);
+  assert.equal(contar(env, 'inscripciones'), 0);
+  assert.equal(contar(env, 'archivos'), 0);
+
+  // un adulto no necesita el documento del acudiente y, si lo manda, no se guarda
+  assert.equal((await enviar(matriculaAdulto(), { identidad: PDF, eps: JPG, identidad_acudiente: JPG }, '198.51.100.93')).status, 201);
+  assert.deepEqual(env.DB.cruda.prepare('SELECT tipo FROM archivos ORDER BY tipo').all().map((a) => a.tipo), ['eps', 'identidad']);
+
+  // la clase gratis no recibe archivos
+  const form = new FormData();
+  form.append('datos', JSON.stringify(claseGratis()));
+  form.append('archivo_identidad', new Blob([JPG]));
+  const clase = await crearCliente(env, { ip: '198.51.100.94' }).pedir('/api/inscripciones', { method: 'POST', crudo: form });
+  assert.equal(clase.status, 415);
+});
+
+test('un documento movido a otra matrícula no se puede descifrar', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const env = crearEnv();
+  const admin = await conAdmin(env);
+  await crearCliente(env, { ip: '198.51.100.95' }).pedir('/api/inscripciones', { method: 'POST', body: matriculaAdulto() });
+  await crearCliente(env, { ip: '198.51.100.96' }).pedir('/api/inscripciones', { method: 'POST', body: matriculaAdulto({ numero_documento: '80111222' }) });
+  const [a, b] = env.DB.cruda.prepare("SELECT p.id, p.contenido FROM archivo_partes p JOIN archivos x ON x.id = p.archivo_id WHERE x.tipo = 'identidad' ORDER BY x.inscripcion_id").all();
+  env.DB.cruda.prepare('UPDATE archivo_partes SET contenido = ? WHERE id = ?').run(b.contenido, a.id);
+  assert.equal((await admin.pedir('/api/admin/inscripciones/1/archivos/identidad')).status, 500);
+  assert.equal((await admin.pedir('/api/admin/inscripciones/2/archivos/identidad')).status, 200);
 });

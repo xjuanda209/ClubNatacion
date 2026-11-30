@@ -12,10 +12,17 @@ export const ESTADOS = {
   matricula: ['pendiente', 'activo', 'retirado'],
   clase_gratis: ['nueva', 'contactada', 'agendada', 'asistio', 'descartada'],
 };
-/** Documentos del instructivo de matrícula que el administrador va marcando como recibidos. */
-export const DOCUMENTOS_REQUERIDOS = [
-  'hoja_vida', 'identidad', 'eps', 'identidad_acudiente', 'paz_salvo', 'pago', 'certificado_medico', 'foto', 'reglamento_firmado',
-];
+/**
+ * Documentos del instructivo de matrícula 2027 que el administrador ve como recibidos.
+ * Los tres primeros se suben en la página (ARCHIVOS) y quedan marcados solos;
+ * los demás llegan por WhatsApp y el administrador los marca a mano.
+ */
+export const DOCUMENTOS_REQUERIDOS = ['identidad', 'eps', 'identidad_acudiente', 'pago', 'certificado_medico', 'reglamento_firmado'];
+export const ARCHIVOS = ['identidad', 'eps', 'identidad_acudiente'];
+
+/** Los que cuentan como pendientes: el reglamento firmado por WhatsApp es solo recomendado
+ *  (la firma en línea es la que vale) y el documento del acudiente solo aplica a menores. */
+export const documentosObligatorios = (esMenor) => ['identidad', 'eps', ...(esMenor ? ['identidad_acudiente'] : []), 'pago', 'certificado_medico'];
 
 const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF]/g;
 const limpiar = (v) => v.normalize('NFC').replace(CONTROL, '').replace(/\s+/g, ' ').trim();

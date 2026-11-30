@@ -9,9 +9,9 @@
  * (`npm test` falla si la huella no coincide con el texto publicado).
  */
 export const LEGAL = {
-  politica: { version: '2026-11', sha256: '07d75468bf2ed3c7dc6bd354ea8fef68c19afe50ee65c482da03173bcbccd2c3' },
-  reglamento: { version: '2026', sha256: '60b82f7d4e7b40437331f0cfa64e5b39e338a6c027603951fcc84c3afdd4c0bc' },
-  instructivo: { version: '2026', sha256: 'c3188cdc6791ce51319904f2c55b1018ab585eb90401d8a638975db0d2eee41e' },
+  politica: { version: '2026-11-29', sha256: '1fa9240fc6acc11fcae493d2fc0b086a13b3ee5288e945752235957f8806426b' },
+  reglamento: { version: '2027', sha256: '8e5e7f304efbb36aa765866df4ab71a4f3d736b3722f60edc1b8b07a8ac13d3e' },
+  instructivo: { version: '2027', sha256: '56f26f02ec75a40dac496b015540b26b6d8d23e5383aefa8acb80b1b24be4147' },
 };
 
 export const versionesVigentes = () => Object.fromEntries(

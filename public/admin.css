@@ -140,6 +140,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 .docs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 14px; }
 .casilla { display: flex; align-items: center; gap: 8px; font-size: .86rem; font-weight: 500; color: var(--ink); cursor: pointer; }
 .casilla input { width: 18px; height: 18px; accent-color: var(--red-600); }
+.doc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.doc .b { padding: 5px 11px; font-size: .72rem; }
+.docs__nota { margin-top: 8px; font-size: .78rem; color: var(--ink-soft); }
 .prueba { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 14px; padding: 14px; border-radius: 12px; background: var(--foam); font-size: .82rem; }
 .prueba dt { font-family: var(--f-mono); font-size: .6rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
 .prueba dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }

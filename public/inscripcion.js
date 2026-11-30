@@ -15,6 +15,7 @@
   const hecho = q('#insDone');
   let config = null;
   const leidos = new Set();
+  const docs = new Map(); // documentos de la matrícula ya preparados: nombre del campo → { formato, blob, fotos }
 
   const avisar = (texto) => {
     alerta.textContent = texto || '';
@@ -51,6 +52,11 @@
 
   function revisar(input) {
     if (input.name === 'sitio_web' || input.closest('[hidden]')) return '';
+    if (input.type === 'file') {
+      const doc = docs.get(input.name);
+      if (doc && doc.procesando) return 'Espera un momento: estamos preparando el archivo.';
+      return doc ? '' : 'Sube este documento (foto o PDF).';
+    }
     const v = input.type === 'checkbox' ? input.checked : input.value.trim();
     const obligatorio = input.required || (input.closest('[data-solo-menor]') && input.type === 'checkbox');
     if (!v) return obligatorio ? (input.type === 'checkbox' ? 'Marca esta casilla para continuar.' : 'Este dato es obligatorio.') : '';
@@ -77,8 +83,9 @@
   }
 
   Object.values(forms).forEach((form) => {
-    form.addEventListener('input', (e) => { if (cajaDe(e.target) && cajaDe(e.target).classList.contains('has-error')) marcar(e.target, revisar(e.target)); });
-    form.addEventListener('change', (e) => { if (e.target.name) marcar(e.target, revisar(e.target)); });
+    // los documentos se revisan solos al terminar de prepararse (alElegir)
+    form.addEventListener('input', (e) => { if (e.target.type !== 'file' && cajaDe(e.target) && cajaDe(e.target).classList.contains('has-error')) marcar(e.target, revisar(e.target)); });
+    form.addEventListener('change', (e) => { if (e.target.name && e.target.type !== 'file') marcar(e.target, revisar(e.target)); });
   });
 
   function edadDe(fecha) {
@@ -105,21 +112,22 @@
   let paso = 1;
   let menor = null; // null: todavía no se sabe (falta la fecha de nacimiento)
 
+  const PASOS = pasos.length; // 5: deportista, salud, acudiente, documentos, firma
   const saltado = (n) => n === 3 && menor === false;
   function irA(n, enfocar) {
-    paso = Math.min(4, Math.max(1, n));
+    paso = Math.min(PASOS, Math.max(1, n));
     pasos.forEach((p) => { p.hidden = Number(p.dataset.paso) !== paso; });
     atras.hidden = paso === 1;
-    siguiente.hidden = paso === 4;
-    enviar.hidden = paso !== 4;
-    q('#stepFill').style.width = `${[4, 36, 68, 100][paso - 1]}%`;
+    siguiente.hidden = paso === PASOS;
+    enviar.hidden = paso !== PASOS;
+    q('#stepFill').style.width = `${[4, 28, 52, 76, 100][paso - 1]}%`;
     qa('[data-paso-ind]', mat).forEach((li) => {
       const n = Number(li.dataset.pasoInd);
       li.classList.toggle('is-on', n <= paso && !saltado(n));
       li.classList.toggle('is-skip', saltado(n));
     });
     const titulo = q('.paso__t', pasos[paso - 1]).textContent;
-    q('#stepLive').textContent = `Paso ${paso} de 4: ${titulo}`;
+    q('#stepLive').textContent = `Paso ${paso} de ${PASOS}: ${titulo}`;
     if (enfocar) {
       const primero = q('input:not([type="checkbox"]), select', pasos[paso - 1]);
       mat.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -144,15 +152,140 @@
   atras.addEventListener('click', () => irA(saltado(paso - 1) ? paso - 2 : paso - 1, true));
   // Enter en un campo avanza de paso en vez de enviar a medias
   mat.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && paso < 4) { e.preventDefault(); siguiente.click(); }
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && paso < PASOS) { e.preventDefault(); siguiente.click(); }
   });
   irA(1, false);
+
+  /* ---------- documentos: fotos reducidas o PDF ----------
+     Las fotos se reducen a 1600 px por su lado mayor (sobra para leer un documento) y
+     el frente y el reverso se juntan en un solo JPEG. Así cada documento pesa unos 300 KB
+     y sube rápido con datos móviles. Los PDF se envían tal cual (máximo 3 MB). */
+  const LADO_MAX = 1600;
+  const CALIDAD = 0.8;
+  const PDF_MAX = 3 * 1024 * 1024;
+  const peso = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const esPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+  const esFoto = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name);
+
+  function abrirFoto(file) {
+    return new Promise((ok, mal) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No pudimos abrir esa foto. Prueba con otra o súbela en PDF.')); };
+      img.src = url;
+    });
+  }
+
+  async function reducir(file) {
+    const img = await abrirFoto(file);
+    const escala = Math.min(1, LADO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const lienzo = document.createElement('canvas');
+    lienzo.width = Math.max(1, Math.round(img.naturalWidth * escala));
+    lienzo.height = Math.max(1, Math.round(img.naturalHeight * escala));
+    lienzo.getContext('2d').drawImage(img, 0, 0, lienzo.width, lienzo.height);
+    return lienzo;
+  }
+
+  /** Junta las fotos (frente y reverso) una debajo de la otra en un JPEG. */
+  function unir(fotos) {
+    const ancho = Math.max(...fotos.map((f) => f.width));
+    const altos = fotos.map((f) => Math.round((f.height * ancho) / f.width));
+    const espacio = 24;
+    const lienzo = document.createElement('canvas');
+    lienzo.width = ancho;
+    lienzo.height = altos.reduce((s, h) => s + h, 0) + espacio * (fotos.length - 1);
+    const ctx = lienzo.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+    let y = 0;
+    fotos.forEach((f, i) => { ctx.drawImage(f, 0, y, ancho, altos[i]); y += altos[i] + espacio; });
+    return new Promise((ok, mal) => lienzo.toBlob((b) => (b ? ok(b) : mal(new Error('No pudimos preparar la foto. Intenta de nuevo.'))), 'image/jpeg', CALIDAD));
+  }
+
+  const vistas = new Map(); // nombre del campo → URL de la miniatura (se libera al cambiar)
+  function pintarDoc(input) {
+    const caja = cajaDe(input);
+    const doc = docs.get(input.name);
+    const listo = !!doc && !doc.procesando;
+    caja.classList.toggle('is-busy', !!doc && !!doc.procesando);
+    caja.classList.toggle('is-ready', listo);
+    const ico = q('.up__ico', caja);
+    const estado = q('[data-up-estado]', caja);
+    const detalle = q('[data-up-detalle]', caja);
+    if (!caja.dataset.detalle) caja.dataset.detalle = detalle.textContent;
+    if (vistas.has(input.name)) { URL.revokeObjectURL(vistas.get(input.name)); vistas.delete(input.name); }
+    ico.classList.toggle('up__ico--pdf', listo && doc.formato === 'pdf');
+    q('.up__quitar', caja).hidden = !listo;
+
+    if (!doc) {
+      ico.replaceChildren('+');
+      estado.textContent = 'Subir foto o PDF';
+      detalle.textContent = caja.dataset.detalle;
+    } else if (doc.procesando) {
+      ico.replaceChildren('…');
+      estado.textContent = 'Preparando…';
+      detalle.textContent = 'Un momento';
+    } else if (doc.formato === 'pdf') {
+      ico.replaceChildren('PDF');
+      estado.textContent = 'PDF listo';
+      detalle.textContent = `${doc.nombre} · ${peso(doc.blob.size)} · toca para cambiarlo`;
+    } else {
+      const url = URL.createObjectURL(doc.blob);
+      vistas.set(input.name, url);
+      ico.replaceChildren(Object.assign(document.createElement('img'), { src: url, alt: '' }));
+      const dos = doc.fotos.length > 1;
+      estado.textContent = dos ? 'Listo: frente y reverso' : 'Listo';
+      detalle.textContent = `${peso(doc.blob.size)} · ${dos ? 'toca para cambiarlo' : 'toca para agregar el reverso'}`;
+    }
+  }
+
+  async function alElegir(input) {
+    const elegidos = Array.from(input.files || []);
+    input.value = ''; // permite volver a elegir la misma foto
+    if (!elegidos.length) return;
+    const previo = docs.get(input.name);
+    // una sola foto previa: la nueva se suma como reverso; si no, se empieza de cero
+    const base = previo && previo.formato === 'jpg' && previo.fotos.length === 1 ? previo.fotos.slice() : [];
+    docs.set(input.name, { procesando: true });
+    pintarDoc(input);
+    try {
+      if (elegidos.some(esPdf)) {
+        if (elegidos.length > 1) throw new Error('Sube un solo PDF o fotos, no las dos cosas.');
+        const pdf = elegidos[0];
+        if (pdf.size > PDF_MAX) throw new Error(`Ese PDF pesa ${peso(pdf.size)} y el máximo es 3 MB. Tómale una foto al documento.`);
+        const cabeza = new Uint8Array(await pdf.slice(0, 5).arrayBuffer());
+        if (String.fromCharCode.apply(null, cabeza) !== '%PDF-') throw new Error('Ese archivo no es un PDF válido.');
+        docs.set(input.name, { formato: 'pdf', blob: pdf, nombre: pdf.name, fotos: [] });
+      } else {
+        if (!elegidos.every(esFoto)) throw new Error('Sube una foto o un PDF.');
+        const fotos = base;
+        for (const f of elegidos) fotos.push(await reducir(f));
+        const dos = fotos.slice(-2); // máximo frente y reverso
+        docs.set(input.name, { formato: 'jpg', fotos: dos, blob: await unir(dos) });
+      }
+      marcar(input, '');
+    } catch (err) {
+      if (previo && !previo.procesando) docs.set(input.name, previo); else docs.delete(input.name);
+      marcar(input, err.message || 'No pudimos preparar el archivo.');
+    }
+    pintarDoc(input);
+  }
+
+  const camposDoc = qa('input[type="file"]', mat);
+  camposDoc.forEach((input) => {
+    const quitar = Object.assign(document.createElement('button'), { type: 'button', className: 'up__quitar', textContent: 'Quitar', hidden: true });
+    quitar.addEventListener('click', () => { docs.delete(input.name); pintarDoc(input); input.focus(); });
+    q('.up__box', cajaDe(input)).after(quitar);
+    input.addEventListener('change', () => alElegir(input));
+  });
+  const limpiarDocs = () => { docs.clear(); camposDoc.forEach((input) => { marcar(input, ''); pintarDoc(input); }); };
 
   /* ---------- lector de documentos ---------- */
   const dlg = q('#docDialog');
   const dlgBody = q('#docDialogBody');
   const dlgAceptar = q('#docAccept');
-  const TITULOS = { reglamento: 'Reglamento del club 2026', instructivo: 'Instructivo de matrícula 2026', politica: 'Política de tratamiento de datos' };
+  const TITULOS = { reglamento: 'Reglamento del club 2027', instructivo: 'Instructivo de matrícula 2027', politica: 'Política de tratamiento de datos' };
   const ORIGEN = { reglamento: 'documentos.html', instructivo: 'documentos.html', politica: 'privacidad.html' };
   const cache = {};
   let docAbierto = '';
@@ -214,7 +347,15 @@
     window.sermasTurnstile = () => {
       Object.values(forms).forEach((form) => {
         const caja = q('[data-turnstile]', form);
-        if (caja && window.turnstile) widgets.set(form, window.turnstile.render(caja, { sitekey, language: 'es' }));
+        if (!caja || !window.turnstile) return;
+        widgets.set(form, window.turnstile.render(caja, {
+          sitekey,
+          language: 'es',
+          // casi nadie lo ve: solo aparece si Cloudflare necesita que la persona confirme
+          appearance: 'interaction-only',
+          // el normal mide 300 px y no cabe en los celulares angostos
+          size: window.innerWidth < 400 ? 'compact' : 'flexible',
+        }));
       });
     };
     const s = document.createElement('script');
@@ -226,7 +367,7 @@
   /* ---------- envío ---------- */
   function recoger(form) {
     const datos = { tipo: form.dataset.tipo };
-    qa('input, select, textarea', form).forEach((input) => {
+    qa('input:not([type="file"]), select, textarea', form).forEach((input) => {
       if (!input.name || input.closest('[hidden]')) return;
       if (form === mat && input.closest('.paso[data-paso="3"]') && !menor) return;
       if (input.type === 'checkbox') datos[input.name] = input.checked;
@@ -235,7 +376,7 @@
     });
     // los pasos ocultos de la matrícula también cuentan
     if (form === mat) {
-      qa('.paso[hidden] input, .paso[hidden] select, .paso[hidden] textarea', form).forEach((input) => {
+      qa('.paso[hidden] input:not([type="file"]), .paso[hidden] select, .paso[hidden] textarea', form).forEach((input) => {
         if (!input.name || input.closest('[data-solo-menor][hidden]')) return;
         if (input.closest('.paso[data-paso="3"]') && !menor) return;
         if (input.type === 'checkbox') datos[input.name] = input.checked;
@@ -270,6 +411,14 @@
       ? 'Recibimos tu matrícula y la aceptación del reglamento. El club revisará los datos y te escribirá para confirmar el cupo.'
       : 'Recibimos tu solicitud. Te escribiremos por WhatsApp para agendar tu clase gratis de bienvenida.';
     q('#doneDocs').hidden = !esMatricula;
+    const wa = q('#doneWa');
+    if (wa) {
+      const texto = esMatricula
+        ? `¡Hola Team SER+! Hice la matrícula 2027 en la página (referencia ${referencia}). Les envío el soporte de pago y el certificado médico.`
+        : `¡Hola Team SER+! Acabo de pedir la clase gratis en la página (referencia ${referencia}).`;
+      wa.href = `${wa.href.split('?')[0]}?text=${encodeURIComponent(texto)}`;
+    }
+    if (esMatricula) limpiarDocs();
     form.reset();
     form.hidden = true;
     hecho.hidden = false;
@@ -298,17 +447,43 @@
       if (malo) { malo.focus(); return; }
     }
 
+    if (widgets.has(form) && window.turnstile && !window.turnstile.getResponse(widgets.get(form))) {
+      avisar('Un momento: estamos comprobando que la conexión es segura. Vuelve a intentarlo en unos segundos.');
+      return;
+    }
+
     const boton = q('button[type="submit"]', form);
+    const textoBoton = boton.innerHTML;
     boton.disabled = true;
+    // la clase gratis va en JSON; la matrícula, con sus documentos, en multipart
+    const datos = recoger(form);
+    let cuerpoEnvio = JSON.stringify(datos);
+    const cabeceras = { 'Content-Type': 'application/json' };
+    if (form === mat) {
+      cuerpoEnvio = new FormData();
+      cuerpoEnvio.append('datos', JSON.stringify(datos));
+      camposDoc.forEach((input) => {
+        if (input.closest('[data-solo-menor]') && !menor) return;
+        const doc = docs.get(input.name);
+        if (doc && doc.blob) cuerpoEnvio.append(input.name, doc.blob, `${input.name}.${doc.formato}`);
+      });
+      delete cabeceras['Content-Type']; // el navegador pone el multipart con su separador
+      boton.textContent = 'Enviando documentos…';
+    }
     try {
       const r = await fetch('/api/inscripciones', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: cabeceras,
         credentials: 'same-origin',
-        body: JSON.stringify(recoger(form)),
+        body: cuerpoEnvio,
       });
       const cuerpo = await r.json().catch(() => ({}));
-      if (r.status === 201) { terminado(form, cuerpo.referencia || ''); return; }
+      if (r.status === 201) {
+        // cada verificación sirve una sola vez: se renueva por si la persona envía otra
+        if (widgets.has(form) && window.turnstile) window.turnstile.reset(widgets.get(form));
+        terminado(form, cuerpo.referencia || '');
+        return;
+      }
       if (cuerpo.errores) mostrarErrores(form, cuerpo.errores);
       avisar(cuerpo.error || 'No pudimos enviar el formulario. Intenta de nuevo.');
       if (widgets.has(form) && window.turnstile) window.turnstile.reset(widgets.get(form));
@@ -316,6 +491,7 @@
       avisar('No pudimos enviar el formulario. Revisa tu conexión e intenta de nuevo.');
     } finally {
       boton.disabled = false;
+      boton.innerHTML = textoBoton;
     }
   }
   Object.values(forms).forEach((form) => form.addEventListener('submit', (e) => { e.preventDefault(); mandar(form); }));

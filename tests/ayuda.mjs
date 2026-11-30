@@ -47,22 +47,39 @@ export function crearEnv(extra = {}) {
   };
 }
 
-/** Cliente que recuerda la cookie y el token CSRF, como un navegador. */
+/* Documentos de prueba: una "foto" (empieza como un JPEG) y un PDF. */
+export const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(`FOTO-DE-PRUEBA ${'x'.repeat(300)}`), Buffer.from([0xff, 0xd9])]);
+export const PDF = Buffer.from(`%PDF-1.4
+% CERTIFICADO-EPS-DE-PRUEBA ${'y'.repeat(300)}
+%%EOF`);
+export const DOCUMENTOS = { identidad: JPG, eps: PDF, identidad_acudiente: JPG };
+
+/**
+ * Cliente que recuerda la cookie y el token CSRF, como un navegador.
+ * Una matrícula pública se envía como la página: multipart con "datos" y los documentos
+ * (por defecto DOCUMENTOS; con archivos: null se manda como JSON, sin documentos).
+ */
 export function crearCliente(env, { ip = '203.0.113.10' } = {}) {
   const estado = { cookie: '', csrf: '' };
-  async function pedir(ruta, { method = 'GET', body, headers = {}, crudo } = {}) {
+  async function pedir(ruta, { method = 'GET', body, headers = {}, crudo, archivos } = {}) {
     const h = { 'CF-Connecting-IP': ip, 'User-Agent': 'pruebas', ...headers };
     if (method !== 'GET' && h.Origin === undefined) h.Origin = ORIGEN;
     if (h.Origin === null) delete h.Origin;
-    if (body !== undefined && h['Content-Type'] === undefined) h['Content-Type'] = 'application/json';
+    let cuerpo = crudo ?? (body === undefined ? undefined : JSON.stringify(body));
+    if (crudo === undefined && ruta === '/api/inscripciones' && body && body.tipo === 'matricula' && archivos !== null) {
+      cuerpo = new FormData();
+      cuerpo.append('datos', JSON.stringify(body));
+      for (const [tipo, bytes] of Object.entries(archivos ?? DOCUMENTOS)) cuerpo.append(`archivo_${tipo}`, new Blob([bytes]), `${tipo}.bin`);
+    } else if (body !== undefined && h['Content-Type'] === undefined) {
+      h['Content-Type'] = 'application/json';
+    }
     if (estado.cookie && h.Cookie === undefined) h.Cookie = estado.cookie;
     if (estado.csrf && method !== 'GET' && h['X-CSRF-Token'] === undefined) h['X-CSRF-Token'] = estado.csrf;
-    const respuesta = await worker.fetch(new Request(`${ORIGEN}${ruta}`, {
-      method, headers: h, body: crudo ?? (body === undefined ? undefined : JSON.stringify(body)),
-    }), env);
+    const respuesta = await worker.fetch(new Request(`${ORIGEN}${ruta}`, { method, headers: h, body: cuerpo }), env);
     const galleta = respuesta.headers.get('Set-Cookie');
     if (galleta) estado.cookie = galleta.split(';')[0];
-    const datos = await respuesta.json().catch(() => null);
+    const json = /json/.test(respuesta.headers.get('Content-Type') || '');
+    const datos = json ? await respuesta.json().catch(() => null) : new Uint8Array(await respuesta.arrayBuffer());
     if (datos && datos.csrf) estado.csrf = datos.csrf;
     return { status: respuesta.status, datos, headers: respuesta.headers };
   }
@@ -78,7 +95,7 @@ export async function conAdmin(env) {
   return cliente;
 }
 
-const VERSIONES = { politica: '2026-11', reglamento: '2026', instructivo: '2026' };
+export const VERSIONES = { politica: '2026-11-29', reglamento: '2027', instructivo: '2027' };
 const hace = (anos) => `${new Date().getUTCFullYear() - anos}-03-15`;
 
 export const matriculaMenor = (cambios = {}) => ({

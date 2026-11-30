@@ -7,6 +7,8 @@
  * y otra para HMAC (pimienta de la contraseña, huella de IP y de documentos).
  */
 
+import { Buffer } from 'node:buffer';
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -111,6 +113,29 @@ export async function descifrar(env, texto, aad) {
     { name: 'AES-GCM', iv: todo.slice(0, 12), additionalData: enc.encode(aad) }, datos, todo.slice(12),
   );
   return JSON.parse(dec.decode(claro));
+}
+
+/* ---------- cifrado de archivos (documentos de la matrícula) ----------
+   Igual que los datos, pero para bytes. El base64 lo hace Buffer (código nativo):
+   con archivos de varios MB un bucle en JavaScript gastaría los 10 ms de CPU del plan gratuito. */
+/** @param {Uint8Array} bytes @param {string} aad @returns {Promise<string>} "a1.<base64>" */
+export async function cifrarArchivo(env, bytes, aad) {
+  const { datos } = await claves(env);
+  const iv = aleatorio(12);
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: enc.encode(aad) }, datos, bytes,
+  ));
+  return `a1.${Buffer.concat([iv, cifrado]).toString('base64')}`;
+}
+
+/** @param {string} texto @param {string} aad @returns {Promise<Uint8Array>} */
+export async function descifrarArchivo(env, texto, aad) {
+  const { datos } = await claves(env);
+  if (typeof texto !== 'string' || !texto.startsWith('a1.')) throw new Error('Formato de archivo desconocido');
+  const todo = Buffer.from(texto.slice(3), 'base64');
+  return new Uint8Array(await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: todo.subarray(0, 12), additionalData: enc.encode(aad) }, datos, todo.subarray(12),
+  ));
 }
 
 /* ---------- contraseña del administrador ----------

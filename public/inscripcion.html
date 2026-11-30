@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inscripciones · Clase gratis y matrícula · Team SER+</title>
-  <meta name="description" content="Pide tu clase gratis de bienvenida o haz la matrícula 2026 del Club SER MÁS Natación en línea, con tus datos protegidos.">
+  <meta name="description" content="Pide tu clase gratis de bienvenida o haz la matrícula 2027 del Club SER MÁS Natación en línea, con tus datos protegidos.">
   <meta name="theme-color" content="#071a45">
   <link rel="icon" type="image/png" href="assets/plus.png">
 
   <meta property="og:title" content="Inscripciones · Clase gratis y matrícula · Team SER+">
-  <meta property="og:description" content="Pide tu clase gratis de bienvenida o haz la matrícula 2026 del Club SER MÁS Natación en línea, con tus datos protegidos.">
+  <meta property="og:description" content="Pide tu clase gratis de bienvenida o haz la matrícula 2027 del Club SER MÁS Natación en línea, con tus datos protegidos.">
   <meta property="og:image" content="assets/og-image.jpg">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -91,7 +91,7 @@
 
     <section class="ins-hero" aria-labelledby="ins-title">
       <div class="wrap">
-        <p class="ins-hero__kicker mono">Inscripciones · temporada 2026</p>
+        <p class="ins-hero__kicker mono">Inscripciones · temporada 2027</p>
         <h1 class="h2 h2--light ins-hero__title" id="ins-title"><span class="h2__setup">Tu carril</span> <span class="accent">empieza aquí.</span></h1>
 
         <div class="ins-modes" role="tablist" aria-label="Tipo de inscripción">
@@ -101,7 +101,7 @@
             <small>De bienvenida · 1 minuto</small>
           </button>
           <button class="ins-mode" role="tab" type="button" id="tab-matricula" aria-controls="panel-matricula" aria-selected="false" data-modo="matricula">
-            <span class="ins-mode__n mono">2026</span>
+            <span class="ins-mode__n mono">2027</span>
             <b>Matrícula</b>
             <small>Deportista nuevo o renovación</small>
           </button>
@@ -216,7 +216,7 @@
         <!-- ============ MATRÍCULA ============ -->
         <form class="form ins-form" id="panel-matricula" role="tabpanel" aria-labelledby="tab-matricula" novalidate hidden data-tipo="matricula">
           <div class="form__head">
-            <h2>Matrícula 2026</h2>
+            <h2>Matrícula 2027</h2>
             <p>Si el deportista es menor de edad, la diligencia su padre, madre o representante legal.</p>
           </div>
 
@@ -225,9 +225,10 @@
             <div class="lane-steps__rope"><div class="lane-steps__fill" id="stepFill"></div></div>
             <ol class="lane-steps__list">
               <li class="is-on" data-paso-ind="1"><span class="mono">0 m</span>Deportista</li>
-              <li data-paso-ind="2"><span class="mono">8 m</span>Salud</li>
-              <li data-paso-ind="3"><span class="mono">16 m</span>Acudiente</li>
-              <li data-paso-ind="4"><span class="mono">25 m</span>Firma</li>
+              <li data-paso-ind="2"><span class="mono">6 m</span>Salud</li>
+              <li data-paso-ind="3"><span class="mono">12 m</span>Acudiente</li>
+              <li data-paso-ind="4"><span class="mono">19 m</span>Documentos</li>
+              <li data-paso-ind="5"><span class="mono">25 m</span>Firma</li>
             </ol>
           </div>
           <p class="sr-only" id="stepLive" aria-live="polite"></p>
@@ -374,7 +375,7 @@
               </div>
             </div>
             <div class="field">
-              <label for="mClub">¿Viene de otro club? <span class="opt">(opcional · necesitarás paz y salvo)</span></label>
+              <label for="mClub">¿Viene de otro club? <span class="opt">(opcional)</span></label>
               <input id="mClub" name="club_anterior" type="text" maxlength="80" placeholder="Nombre del club anterior">
               <p class="field__err" aria-live="polite"></p>
             </div>
@@ -430,20 +431,57 @@
             </div>
           </fieldset>
 
-          <!-- PASO 4 -->
+          <!-- PASO 4: documentos que pide el instructivo 2027. La página reduce las fotos antes de enviarlas. -->
           <fieldset class="paso" data-paso="4" hidden>
+            <legend class="paso__t">Documentos</legend>
+            <p class="paso__lead">Sube una foto clara o el PDF de cada uno. Desde el celular puedes tomar la foto en este momento.</p>
+            <div class="ups">
+              <div class="field up">
+                <span class="up__t">Documento de identidad del deportista</span>
+                <label class="up__box">
+                  <input class="up__in" type="file" name="archivo_identidad" accept="image/*,application/pdf" required>
+                  <span class="up__ico" aria-hidden="true">+</span>
+                  <span class="up__txt"><b data-up-estado>Subir foto o PDF</b><small data-up-detalle>Frente y reverso: puedes subir 2 fotos</small></span>
+                </label>
+                <p class="field__err" aria-live="polite"></p>
+              </div>
+              <div class="field up">
+                <span class="up__t">Certificado de la EPS</span>
+                <label class="up__box">
+                  <input class="up__in" type="file" name="archivo_eps" accept="image/*,application/pdf" required>
+                  <span class="up__ico" aria-hidden="true">+</span>
+                  <span class="up__txt"><b data-up-estado>Subir foto o PDF</b><small data-up-detalle>Lo descargas gratis en la ADRES</small></span>
+                </label>
+                <a class="up__help" href="https://www.adres.gov.co/consulte-su-eps" target="_blank" rel="noopener">Consultar en adres.gov.co</a>
+                <p class="field__err" aria-live="polite"></p>
+              </div>
+              <div class="field up" data-solo-menor hidden>
+                <span class="up__t">Documento de identidad del acudiente</span>
+                <label class="up__box">
+                  <input class="up__in" type="file" name="archivo_identidad_acudiente" accept="image/*,application/pdf" required>
+                  <span class="up__ico" aria-hidden="true">+</span>
+                  <span class="up__txt"><b data-up-estado>Subir foto o PDF</b><small data-up-detalle>Frente y reverso: puedes subir 2 fotos</small></span>
+                </label>
+                <p class="field__err" aria-live="polite"></p>
+              </div>
+            </div>
+            <p class="up__note">Si el documento tiene dos caras, sube primero el frente y luego el reverso: quedan en un solo archivo. Se guardan cifrados y solo los ve la administración del club.</p>
+          </fieldset>
+
+          <!-- PASO 5 -->
+          <fieldset class="paso" data-paso="5" hidden>
             <legend class="paso__t">Leer, aceptar y firmar</legend>
 
             <div class="checks">
               <div class="field check check--doc">
                 <label><input type="checkbox" name="acepta_reglamento" required data-requiere-doc="reglamento">
-                  <span>Leí y acepto el <b>Reglamento del club 2026</b>.</span></label>
+                  <span>Leí y acepto el <b>Reglamento del club 2027</b>.</span></label>
                 <button class="check__read" type="button" data-doc="reglamento">Leer el reglamento</button>
                 <p class="field__err" aria-live="polite"></p>
               </div>
               <div class="field check check--doc">
                 <label><input type="checkbox" name="acepta_instructivo" required data-requiere-doc="instructivo">
-                  <span>Leí y acepto el <b>Instructivo de matrícula 2026</b> y enviaré los documentos que pide.</span></label>
+                  <span>Leí y acepto el <b>Instructivo de matrícula 2027</b> y enviaré por WhatsApp el pago y el certificado médico.</span></label>
                 <button class="check__read" type="button" data-doc="instructivo">Leer el instructivo</button>
                 <p class="field__err" aria-live="polite"></p>
               </div>
@@ -500,21 +538,16 @@
           <h2 class="ins-done__t" id="doneTitle">¡Tocaste la pared!</h2>
           <p class="ins-done__p" id="doneText"></p>
           <div class="ins-done__docs" id="doneDocs" hidden>
-            <p class="paso__sub">Para terminar, envía en PDF</p>
+            <p class="paso__sub">Para terminar, envía por WhatsApp</p>
             <ul>
-              <li>Hoja de vida del deportista</li>
-              <li>Documento de identidad</li>
-              <li>Certificado de la EPS</li>
-              <li>Documento del acudiente (menores)</li>
-              <li>Certificado médico 2026</li>
-              <li>Foto con fondo blanco</li>
-              <li>Soportes de pago</li>
-              <li>Paz y salvo, si vienes de otro club</li>
+              <li>Soporte de pago de la matrícula ($150.000) y de la mensualidad</li>
+              <li>Certificado médico 2027</li>
+              <li>Reglamento firmado <span class="opt">(recomendado)</span></li>
             </ul>
-            <p class="ins-done__mail">A <a href="mailto:sermasnatacion@gmail.com">sermasnatacion@gmail.com</a> o por WhatsApp, marcados con el nombre del deportista.</p>
+            <p class="ins-done__mail">Los documentos de identidad y de la EPS ya quedaron subidos. Marca lo que envíes con el nombre del deportista.</p>
           </div>
           <div class="ins-done__actions">
-            <a class="btn btn--navy btn--lg" href="https://wa.me/573234380362" data-wa-link data-wa-text="¡Hola Team SER+! Acabo de enviar mi inscripción en la página."><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-wa"/></svg> Escribir por WhatsApp</a>
+            <a class="btn btn--navy btn--lg" href="https://wa.me/573234380362" data-wa-link id="doneWa" data-wa-text="¡Hola Team SER+! Acabo de enviar mi inscripción en la página."><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-wa"/></svg> Escribir por WhatsApp</a>
             <a class="btn btn--line btn--lg" href="index.html">Volver al inicio</a>
           </div>
         </div>

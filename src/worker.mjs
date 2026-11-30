@@ -1,20 +1,22 @@
 /**
  * Backend de SER MÁS Natación (Cloudflare Workers + D1).
  *
- *   Público   POST /api/inscripciones        matrícula o clase gratis de bienvenida
+ *   Público   POST /api/inscripciones        clase gratis (JSON) o matrícula (multipart: datos + documentos)
  *             GET  /api/config               versiones de los textos legales y Turnstile
  *   Sesión    GET  /api/auth/sesion · POST /api/auth/login · /logout · /configurar · /clave
  *   Admin     /api/admin/inscripciones[/:id] (GET, POST, PUT, DELETE) · /api/admin/auditoria
+ *             GET  /api/admin/inscripciones/:id/archivos/:tipo   descarga un documento subido
  *
  * Los archivos públicos siguen en ASSETS. Bindings (Env): npm run types.
  * Secretos: MASTER_KEY, SETUP_TOKEN y, opcionales, TURNSTILE_SITEKEY/TURNSTILE_SECRET.
  */
 import {
-  ConfigError, HttpError, ITERACIONES, cifrar, descifrar, errorDeClave, exigirConfiguracion, hashClave,
-  huella, igualSeguro, limitar, nuevaSal, olvidarLimite, sha256Hex, tokenAleatorio,
+  ConfigError, HttpError, ITERACIONES, cifrar, cifrarArchivo, descifrar, descifrarArchivo, errorDeClave,
+  exigirConfiguracion, hashClave, huella, igualSeguro, limitar, nuevaSal, olvidarLimite, sha256Hex, tokenAleatorio,
 } from './seguridad.mjs';
 import {
-  DOCUMENTOS_REQUERIDOS, ESTADOS, validarClaseGratis, validarCorreo, validarGestion, validarMatricula,
+  ARCHIVOS, DOCUMENTOS_REQUERIDOS, ESTADOS, documentosObligatorios, validarClaseGratis, validarCorreo, validarGestion,
+  validarMatricula,
 } from './validacion.mjs';
 import { LEGAL, versionesVigentes } from './legal.mjs';
 
@@ -23,7 +25,21 @@ const SESION_MAXIMA = 8 * 3600000; // 8 horas y hay que volver a entrar
 const SESION_INACTIVA = 60 * 60000; // 1 hora sin uso
 const CUERPO_MAXIMO = 32 * 1024;
 const MINUTO = 60000;
+const DIA = 24 * 60 * MINUTO;
 const LISTA_MAXIMA = 1000;
+
+/* Documentos de la matrícula. La página reduce las fotos (~300 KB); el tope es para los PDF. */
+const ARCHIVO_MAXIMO = 3 * 1024 * 1024;
+const MULTIPARTE_MAXIMO = ARCHIVOS.length * ARCHIVO_MAXIMO + 64 * 1024;
+const PARTE = 80000; // caracteres por fila: D1 admite sentencias de hasta 100 KB
+// D1 gratis da 500 MB por base: los documentos pueden ocupar hasta 350 MB y el resto queda libre.
+const ESPACIO_ARCHIVOS = 350 * 1024 * 1024;
+const MATRICULAS_POR_DIA = 40;
+const NOMBRE_ARCHIVO = {
+  identidad: 'el documento de identidad del deportista',
+  eps: 'el certificado de la EPS',
+  identidad_acudiente: 'el documento de identidad del acudiente',
+};
 
 const CABECERAS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -65,11 +81,75 @@ async function leerJson(request) {
   if (Number(request.headers.get('Content-Length') || 0) > CUERPO_MAXIMO) throw new HttpError(413, 'Solicitud demasiado grande.');
   const texto = await request.text();
   if (texto.length > CUERPO_MAXIMO) throw new HttpError(413, 'Solicitud demasiado grande.');
+  return objetoJson(texto);
+}
+
+const objetoJson = (texto) => {
   let datos;
   try { datos = JSON.parse(texto); } catch { throw new HttpError(400, 'JSON no válido.'); }
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) throw new HttpError(400, 'JSON no válido.');
   return datos;
+};
+
+/**
+ * Cuerpo del formulario público: JSON (clase gratis) o multipart (matrícula), donde el
+ * campo "datos" lleva el mismo JSON y los documentos van como archivo_<tipo>.
+ * @returns {Promise<{cuerpo: Record<string, any>, archivos: Record<string, File> | null}>}
+ */
+async function leerFormularioPublico(request) {
+  if (!/^multipart\/form-data\b/i.test(request.headers.get('Content-Type') || '')) {
+    return { cuerpo: await leerJson(request), archivos: null };
+  }
+  if (Number(request.headers.get('Content-Length') || 0) > MULTIPARTE_MAXIMO) {
+    throw new HttpError(413, 'Los documentos pesan demasiado: cada uno puede pesar máximo 3 MB.');
+  }
+  let form;
+  try { form = await request.formData(); } catch { throw new HttpError(400, 'No pudimos leer el formulario.'); }
+  const datos = form.get('datos');
+  if (typeof datos !== 'string' || datos.length > CUERPO_MAXIMO) throw new HttpError(400, 'JSON no válido.');
+  const archivos = {};
+  for (const tipo of ARCHIVOS) {
+    const valor = form.get(`archivo_${tipo}`);
+    if (valor && typeof valor === 'object') archivos[tipo] = /** @type {File} */ (valor);
+  }
+  return { cuerpo: objetoJson(datos), archivos };
 }
+
+/** El tipo real sale de los primeros bytes, no del nombre ni de lo que diga el navegador. */
+function formatoDe(bytes) {
+  if (bytes.length > 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) return 'pdf'; // %PDF-
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
+  return null;
+}
+
+/** Revisa los documentos exigidos (el del acudiente solo para menores) y deja los errores por campo. */
+async function validarArchivos(archivos, esMenor, errores) {
+  const listos = [];
+  for (const tipo of ARCHIVOS) {
+    if (tipo === 'identidad_acudiente' && !esMenor) continue;
+    const campo = `archivo_${tipo}`;
+    const archivo = archivos && archivos[tipo];
+    if (!archivo || typeof archivo.arrayBuffer !== 'function' || !archivo.size) {
+      errores[campo] = `Sube ${NOMBRE_ARCHIVO[tipo]} (foto o PDF).`;
+      continue;
+    }
+    if (archivo.size > ARCHIVO_MAXIMO) {
+      errores[campo] = 'Pesa más de 3 MB. Súbelo como foto o en un PDF más liviano.';
+      continue;
+    }
+    const bytes = new Uint8Array(await archivo.arrayBuffer());
+    const formato = formatoDe(bytes);
+    if (!formato) errores[campo] = 'Sube una foto o un PDF.';
+    else listos.push({ tipo, formato, bytes });
+  }
+  return listos;
+}
+
+const trocear = (texto) => {
+  const partes = [];
+  for (let i = 0; i < texto.length; i += PARTE) partes.push(texto.slice(i, i + PARTE));
+  return partes;
+};
 
 function leerCookie(request, nombre) {
   for (const parte of (request.headers.get('Cookie') || '').split(';')) {
@@ -226,7 +306,9 @@ async function rutaCambiarClave(request, env) {
 /* ---------- Turnstile (opcional) ---------- */
 async function verificarTurnstile(request, env, token) {
   if (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITEKEY) return;
-  if (typeof token !== 'string' || !token || token.length > 2048) throw new HttpError(400, 'Completa la verificación de seguridad.');
+  if (typeof token !== 'string' || !token || token.length > 2048) {
+    throw new HttpError(400, 'Completa la verificación de seguridad. Si no aparece, recarga la página o escríbenos por WhatsApp.');
+  }
   const respuesta = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -244,38 +326,56 @@ const huellaDocumento = (env, tipo, datos) => (tipo === 'matricula'
   : null);
 
 async function rutaInscripcionPublica(request, env) {
-  const cuerpo = await leerJson(request);
-  const tipo = cuerpo.tipo;
-  if (tipo !== 'matricula' && tipo !== 'clase_gratis') throw new HttpError(400, 'Tipo de inscripción no válido.');
-
-  // Campo trampa: las personas no lo ven; un bot que lo llena recibe un "ok" falso.
-  if (cuerpo.sitio_web) return json(request, { ok: true, referencia: 'SM-000000' }, 201);
-
+  // Los límites van antes de leer el cuerpo: una matrícula con documentos pesa varios MB.
   const ipHash = await huella(env, 'ip', ipDe(request));
   const porIp = await limitar(env, `form:${ipHash}`, 6, 60 * MINUTO);
-  const global = await limitar(env, 'form:global', 300, 24 * 60 * MINUTO);
+  const global = await limitar(env, 'form:global', 300, DIA);
   if (!porIp.permitido || !global.permitido) {
     throw new HttpError(429, 'Recibimos muchas solicitudes desde tu conexión. Intenta más tarde o escríbenos por WhatsApp.', {
       'Retry-After': String(Math.max(porIp.reintentar, global.reintentar)),
     });
   }
 
+  const { cuerpo, archivos } = await leerFormularioPublico(request);
+  const tipo = cuerpo.tipo;
+  if (tipo !== 'matricula' && tipo !== 'clase_gratis') throw new HttpError(400, 'Tipo de inscripción no válido.');
+  if (archivos && tipo !== 'matricula') throw new HttpError(415, 'Se esperaba JSON.');
+  const esMatricula = tipo === 'matricula';
+
+  // Campo trampa: las personas no lo ven; un bot que lo llena recibe un "ok" falso.
+  if (cuerpo.sitio_web) return json(request, { ok: true, referencia: 'SM-000000' }, 201);
+
   const resultado = validar(tipo, cuerpo);
-  if (!resultado.ok) throw new HttpError(422, 'Revisa los datos marcados.', { errores: resultado.errores });
+  const errores = { ...resultado.errores };
+  const documentos = esMatricula ? await validarArchivos(archivos, resultado.esMenor, errores) : [];
+  if (Object.keys(errores).length) throw new HttpError(422, 'Revisa los datos marcados.', { errores });
 
   // La página debe haber mostrado exactamente los textos vigentes.
   const vistos = cuerpo.versiones && typeof cuerpo.versiones === 'object' ? cuerpo.versiones : {};
-  const requeridos = tipo === 'matricula' ? ['politica', 'reglamento', 'instructivo'] : ['politica'];
+  const requeridos = esMatricula ? ['politica', 'reglamento', 'instructivo'] : ['politica'];
   if (requeridos.some((doc) => vistos[doc] !== LEGAL[doc].version)) {
     throw new HttpError(409, 'Los documentos se actualizaron. Recarga la página y vuelve a leerlos.');
   }
   await verificarTurnstile(request, env, cuerpo.turnstile);
 
+  if (esMatricula) {
+    // Solo cuentan las matrículas válidas: así nadie agota el cupo con envíos malos.
+    const cupo = await limitar(env, 'form:matricula:global', MATRICULAS_POR_DIA, DIA);
+    if (!cupo.permitido) {
+      throw new HttpError(429, 'Hoy recibimos muchas matrículas. Intenta mañana o escríbenos por WhatsApp.', { 'Retry-After': String(cupo.reintentar) });
+    }
+    const espacio = await env.DB.prepare('SELECT COALESCE(SUM(guardado), 0) AS total FROM archivos').first();
+    if (espacio.total > ESPACIO_ARCHIVOS) {
+      console.error(JSON.stringify({ event: 'espacio_de_archivos_lleno', total: espacio.total }));
+      throw new HttpError(503, 'En este momento no podemos recibir documentos. Escríbenos por WhatsApp y te ayudamos con la matrícula.');
+    }
+  }
+
   const publicId = crypto.randomUUID();
   const ahora = ahoraIso();
-  const contenido = { datos: resultado.datos, aceptaciones: resultado.aceptaciones, notas: '', documentos: documentosVacios() };
-  const esMatricula = tipo === 'matricula';
-  await env.DB.prepare(
+  const subidos = Object.fromEntries(documentos.map((d) => [d.tipo, true]));
+  const contenido = { datos: resultado.datos, aceptaciones: resultado.aceptaciones, notas: '', documentos: { ...documentosVacios(), ...subidos } };
+  const sentencias = [env.DB.prepare(
     `INSERT INTO inscripciones (public_id, tipo, estado, es_menor, doc_hmac, datos_cifrados, origen,
        consentimiento_fecha, politica_version, politica_hash, reglamento_version, reglamento_hash,
        instructivo_version, instructivo_hash, consentimiento_ip_hash, consentimiento_agente, creado, actualizado)
@@ -287,7 +387,24 @@ async function rutaInscripcionPublica(request, env) {
     esMatricula ? LEGAL.reglamento.version : null, esMatricula ? LEGAL.reglamento.sha256 : null,
     esMatricula ? LEGAL.instructivo.version : null, esMatricula ? LEGAL.instructivo.sha256 : null,
     ipHash, (request.headers.get('User-Agent') || '').slice(0, 200),
-  ).run();
+  )];
+
+  // Cada documento se cifra atado a su matrícula y a su tipo, y se guarda en partes.
+  // Todo va en un solo batch (una transacción): o queda la matrícula completa o no queda nada.
+  for (const doc of documentos) {
+    const texto = await cifrarArchivo(env, doc.bytes, `archivo:${publicId}:${doc.tipo}`);
+    const partes = trocear(texto);
+    sentencias.push(env.DB.prepare(
+      `INSERT INTO archivos (inscripcion_id, tipo, formato, tamano, guardado, partes, creado)
+       VALUES ((SELECT id FROM inscripciones WHERE public_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7)`,
+    ).bind(publicId, doc.tipo, doc.formato, doc.bytes.length, texto.length, partes.length, ahora));
+    partes.forEach((parte, n) => sentencias.push(env.DB.prepare(
+      `INSERT INTO archivo_partes (archivo_id, n, contenido)
+       VALUES ((SELECT a.id FROM archivos a JOIN inscripciones i ON i.id = a.inscripcion_id
+                WHERE i.public_id = ?1 AND a.tipo = ?2), ?3, ?4)`,
+    ).bind(publicId, doc.tipo, n, parte)));
+  }
+  await env.DB.batch(sentencias);
   return json(request, { ok: true, referencia: `SM-${publicId.slice(0, 6).toUpperCase()}` }, 201);
 }
 
@@ -315,7 +432,8 @@ async function abrirFila(env, fila, repetidos) {
     datos: contenido.datos,
     aceptaciones: contenido.aceptaciones || {},
     notas: contenido.notas || '',
-    documentos: { ...documentosVacios(), ...contenido.documentos },
+    // solo la lista vigente (2027): los documentos que ya no se piden no se muestran
+    documentos: Object.fromEntries(DOCUMENTOS_REQUERIDOS.map((d) => [d, !!contenido.documentos && contenido.documentos[d] === true])),
     matricula_pagada: contenido.matricula_pagada === true,
   };
 }
@@ -337,7 +455,7 @@ async function rutaListar(request, env, url) {
     const registro = await abrirFila(env, fila, repetidos);
     if (completo) { lista.push(registro); continue; }
     const d = registro.datos;
-    const recibidos = Object.values(registro.documentos).filter(Boolean).length;
+    const obligatorios = documentosObligatorios(registro.es_menor);
     lista.push({
       id: registro.id,
       referencia: registro.referencia,
@@ -351,7 +469,8 @@ async function rutaListar(request, env, url) {
       programa: d.programa,
       sede: d.sede,
       celular: registro.es_menor && d.acudiente_celular ? d.acudiente_celular : d.celular,
-      documentos_recibidos: recibidos,
+      documentos_recibidos: obligatorios.filter((doc) => registro.documentos[doc]).length,
+      documentos_obligatorios: obligatorios.length,
       // debe la matrícula: matriculado (no retirado) sin el pago marcado por el administrador
       debe_matricula: registro.tipo === 'matricula' && registro.estado !== 'retirado' && !registro.matricula_pagada,
     });
@@ -369,8 +488,33 @@ async function buscarFila(env, id) {
 async function rutaVer(request, env, id) {
   await exigirSesion(request, env);
   const registro = await abrirFila(env, await buscarFila(env, id), await contarRepetidos(env));
+  const { results: archivos } = await env.DB.prepare(
+    'SELECT tipo, formato, tamano, creado FROM archivos WHERE inscripcion_id = ?1 ORDER BY id',
+  ).bind(id).all();
   await auditar(env, request, 'ver', id);
-  return json(request, { inscripcion: registro });
+  return json(request, { inscripcion: { ...registro, archivos } });
+}
+
+/** Descarga un documento subido con la matrícula. Solo el administrador; queda en la actividad. */
+async function rutaArchivo(request, env, id, tipo) {
+  await exigirSesion(request, env);
+  const fila = await buscarFila(env, id);
+  const archivo = await env.DB.prepare('SELECT id, formato, partes FROM archivos WHERE inscripcion_id = ?1 AND tipo = ?2')
+    .bind(id, tipo).first();
+  if (!archivo) throw new HttpError(404, 'Ese documento no se subió en la página.');
+  const { results } = await env.DB.prepare('SELECT contenido FROM archivo_partes WHERE archivo_id = ?1 ORDER BY n')
+    .bind(archivo.id).all();
+  if (results.length !== archivo.partes) throw new Error('Archivo incompleto');
+  const bytes = await descifrarArchivo(env, results.map((r) => r.contenido).join(''), `archivo:${fila.public_id}:${tipo}`);
+  await auditar(env, request, 'ver_archivo', id, tipo);
+  return new Response(bytes, {
+    headers: {
+      ...CABECERAS,
+      'Content-Type': archivo.formato === 'pdf' ? 'application/pdf' : 'image/jpeg',
+      // siempre como descarga: el navegador nunca lo interpreta dentro del sitio
+      'Content-Disposition': `attachment; filename="${tipo}.${archivo.formato}"`,
+    },
+  });
 }
 
 async function rutaCrear(request, env) {
@@ -434,7 +578,12 @@ async function rutaEditar(request, env, id) {
 
 async function rutaEliminar(request, env, id) {
   await exigirSesion(request, env, { escritura: true });
-  const borrado = await env.DB.prepare('DELETE FROM inscripciones WHERE id = ?1').bind(id).run();
+  // borrado real: primero los documentos subidos y después el registro
+  const [, , borrado] = await env.DB.batch([
+    env.DB.prepare('DELETE FROM archivo_partes WHERE archivo_id IN (SELECT id FROM archivos WHERE inscripcion_id = ?1)').bind(id),
+    env.DB.prepare('DELETE FROM archivos WHERE inscripcion_id = ?1').bind(id),
+    env.DB.prepare('DELETE FROM inscripciones WHERE id = ?1').bind(id),
+  ]);
   if (!borrado.meta.changes) throw new HttpError(404, 'Ese registro ya no existe.');
   await auditar(env, request, 'eliminar', id);
   return json(request, { ok: true });
@@ -483,6 +632,14 @@ async function salud(request, env) {
 async function api(request, env, url) {
   const { pathname } = url;
   if (pathname === '/api/health') return salud(request, env);
+
+  const deArchivo = /^\/api\/admin\/inscripciones\/([1-9]\d{0,14})\/archivos\/(identidad|eps|identidad_acudiente)$/.exec(pathname);
+  if (deArchivo) {
+    if (request.method !== 'GET') return json(request, { error: 'Método no permitido' }, 405, { Allow: 'GET' });
+    if (url.protocol !== 'https:' && !esLocal(url.hostname)) throw new HttpError(400, 'Usa una conexión segura (https).');
+    await exigirConfiguracion(env);
+    return rutaArchivo(request, env, Number(deArchivo[1]), deArchivo[2]);
+  }
 
   const porId = /^\/api\/admin\/inscripciones\/([1-9]\d{0,14})$/.exec(pathname);
   const metodos = porId ? RUTAS_POR_ID : RUTAS[pathname];
