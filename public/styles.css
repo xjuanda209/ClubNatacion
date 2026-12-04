@@ -2264,11 +2264,14 @@ html.js .reveal.is-in { opacity: 1; transform: none; }
   .compete__list p { display: none; }
   .compete__cta .btn--ghost { display: none; }
 
-  /* método: distancia y nombre de cada parcial */
+  /* método: distancia y nombre de cada parcial. La distancia tiene su
+     columna fija ("50 m" nunca se parte) y los nombres quedan alineados */
+  .splits-wrap { padding-left: 38px; }
+  .split__dot { left: -38px; }
   .splits { gap: 22px; }
-  .split { display: flex; align-items: baseline; gap: 14px; }
-  .split__dist { font-size: 2.4rem; }
-  .split__title { margin: 0; }
+  .split { display: grid; grid-template-columns: 4.7rem minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
+  .split__dist { font-size: 2.2rem; white-space: nowrap; }
+  .split__title { margin: 0; font-size: clamp(.92rem, 4.3vw, 1.1rem); font-stretch: 112%; }
   .split p { display: none; }
 
   /* valores: el tablero habla solo */
@@ -2278,6 +2281,20 @@ html.js .reveal.is-in { opacity: 1; transform: none; }
   .contact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
   .contact li { padding: 12px 0; }
   .contact__value { font-size: .95rem; padding-block: 6px; }
+}
+
+/* el aviso legal corto del pie solo hace falta en el teléfono (en el computador está en el menú del pie) */
+.footer__legal { display: none; }
+
+/* teléfono: el pie de página es solo el logo y una línea legal.
+   El contacto ya está en los botones flotantes de WhatsApp e Instagram */
+@media (max-width: 640px) {
+  .footer__grid { justify-items: center; gap: 0; padding-top: 44px; padding-bottom: 18px; border-bottom: 0; }
+  .footer__brand img { width: 168px; }
+  .footer__nav, .footer__social, .footer__sedes, .footer__base p:first-child, .footer__long { display: none; }
+  .footer__base { flex-direction: column; align-items: center; gap: 2px; padding-top: 0; padding-bottom: 18px; font-size: .66rem; text-align: center; }
+  .footer__legal { display: block; }
+  .footer__legal a { display: inline-block; padding-block: 8px; color: inherit; text-underline-offset: 3px; }
 }
 
 /* teléfonos angostos (≤420 px): los botones grandes pueden partir el texto en dos

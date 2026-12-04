@@ -128,34 +128,74 @@ if (vid && skillBtns.length) {
    Pilar 3: lo que celebramos cambia la foto.
    Mientras el pilar se ve, las fotos pasan solas (sin depender
    del scroll); al pasar el cursor o tocar una frase, se queda
-   en esa foto.
+   en esa foto. En el teléfono la frase va encima de la foto, con
+   barras de avance; tocar a los lados o deslizar cambia de foto.
    --------------------------------------------------------- */
 const joyItems = $$('#celebrate li');
+const joyFrame = $('#joyFrame');
 const joyShots = $$('#joyFrame img');
+const joyBars = $$('#joyFrame .joy__bars span');
 const joyTag = $('#joyTag');
-if (joyItems.length && joyShots.length) {
+if (joyItems.length && joyShots.length && joyFrame) {
+  const STEP = 3200; // igual a la animación de las barras (club.css)
   let cur = 0;
   let paused = false;
   let timer = 0;
+  // quitar y volver a poner la clase reinicia la animación aunque sea el mismo elemento
+  const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
   const show = (i) => {
     cur = (i + joyItems.length) % joyItems.length;
     joyItems.forEach((li, k) => li.classList.toggle('is-on', k === cur));
     joyShots.forEach((img, k) => img.classList.toggle('is-on', k === cur));
-    if (joyTag) joyTag.textContent = `+ ${joyItems[cur].textContent}`;
+    joyBars.forEach((bar, k) => { bar.classList.toggle('is-done', k < cur); bar.classList.remove('is-on'); });
+    if (joyBars[cur]) restart(joyBars[cur], 'is-on');
+    if (joyTag) {
+      const plus = document.createElement('b');
+      plus.textContent = '+';
+      joyTag.replaceChildren(plus, ` ${joyItems[cur].textContent}`);
+      if (!reduceMotion) restart(joyTag, 'is-swap');
+    }
   };
   const play = () => {
     clearInterval(timer);
-    if (!paused && !reduceMotion) timer = setInterval(() => show(cur + 1), 3200);
+    joyFrame.classList.toggle('is-held', paused || reduceMotion);
+    if (paused || reduceMotion) return;
+    show(cur); // la barra actual arranca desde cero, al tiempo con el temporizador
+    timer = setInterval(() => show(cur + 1), STEP);
   };
   joyItems.forEach((li, i) => {
-    li.addEventListener('pointerenter', () => { paused = true; clearInterval(timer); show(i); });
-    li.addEventListener('click', () => { paused = true; clearInterval(timer); show(i); });
+    li.addEventListener('pointerenter', () => { paused = true; clearInterval(timer); show(i); joyFrame.classList.add('is-held'); });
+    li.addEventListener('click', () => { paused = true; clearInterval(timer); show(i); joyFrame.classList.add('is-held'); });
   });
   $('#celebrate').addEventListener('pointerleave', () => { paused = false; play(); });
+
+  // teléfono: tocar a la izquierda o a la derecha, o deslizar
+  const go = (d) => {
+    paused = false;
+    cur = (cur + d + joyItems.length) % joyItems.length;
+    if (reduceMotion) show(cur);
+    play();
+  };
+  let sx = 0, sy = 0, swiped = false;
+  joyFrame.addEventListener('touchstart', (e) => {
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; swiped = false;
+  }, { passive: true });
+  joyFrame.addEventListener('touchend', (e) => {
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; go(dx < 0 ? 1 : -1); }
+  }, { passive: true });
+  $$('.joy__nav', joyFrame).forEach((btn) => btn.addEventListener('click', () => {
+    if (swiped) { swiped = false; return; }
+    go(btn.classList.contains('joy__nav--prev') ? -1 : 1);
+  }));
+
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(([e]) => {
       if (e.isIntersecting) play();
       else clearInterval(timer);
-    }, { threshold: .35 }).observe($('#joyFrame'));
+    }, { threshold: .35 }).observe(joyFrame);
+  } else {
+    play();
   }
 }

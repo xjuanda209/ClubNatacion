@@ -1294,3 +1294,61 @@ html.js.is-loaded .gauge { animation: fadeIn 1.4s var(--ease-out) .9s forwards; 
   .depth { width: 64px; left: -16px; top: -14px; }
   .depth__num { font-size: 1.4rem; }
 }
+
+/* =========================================================
+   TELÉFONO — las cuatro profundidades, una fila por categoría.
+   El corte de piscina mide lo mismo en las cuatro filas y el agua
+   baja más en cada una (1.20 → 2.50 m), así se compara de un
+   vistazo; al aparecer, el agua se llena de arriba abajo.
+   ========================================================= */
+@media (max-width: 640px) {
+  .cats4__row { --pool: 112px; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); border-bottom: 0; }
+  .c4 a { display: grid; grid-template-columns: 92px minmax(0, 1fr); }
+  /* corte real: las baldosas se ven a través del agua; bajo el fondo, solo terreno */
+  .c4__pool {
+    height: auto; min-height: var(--pool);
+    background: linear-gradient(180deg, #e3e9f1, #d5deea);
+  }
+  .c4__water {
+    bottom: auto; height: calc(var(--d) * var(--pool));
+    border-bottom: 3px solid #fff;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 17px, rgba(255, 255, 255, .16) 17px 18px),
+      repeating-linear-gradient(0deg, transparent 0 17px, rgba(255, 255, 255, .16) 17px 18px),
+      linear-gradient(180deg, #4fc0ff, #1f78e0 55%, #0b47b0);
+  }
+  .c4__depth {
+    left: 0; right: 0;
+    top: calc(var(--d) * var(--pool) - 1.15em - 8px);
+    font-size: 1.25rem;
+    text-align: center;
+  }
+  .c4__body, .c4:nth-child(3) .c4__body {
+    justify-content: center; gap: 4px;
+    padding: 14px 16px;
+    border-left: 0;
+  }
+  .c4__n { letter-spacing: .08em; }
+  .c4__name { font-size: clamp(.92rem, 4.4vw, 1.05rem); font-stretch: 112%; }
+  .c4__tag { margin-top: 6px; padding-top: 0; }
+  .c4.is-here .c4__tag { padding: 5px 10px; }
+
+  html.js .cats4__row .c4__water {
+    transform: scaleY(0); transform-origin: top;
+    transition: transform 1.1s var(--ease-out), filter .5s, opacity .5s;
+  }
+  html.js .cats4__row .c4__depth { opacity: 0; transition: opacity .5s; }
+  html.js .cats4__row.is-in .c4__water { transform: none; }
+  html.js .cats4__row.is-in .c4__depth { opacity: 1; }
+  /* una fila tras otra; la cifra aparece cuando el agua ya llegó */
+  .c4:nth-child(1) { --dl: .3s; }
+  .c4:nth-child(2) { --dl: .5s; }
+  .c4:nth-child(3) { --dl: .7s; }
+  .c4:nth-child(4) { --dl: .9s; }
+  html.js .cats4__row .c4__water { transition-delay: var(--dl), 0s, 0s; }
+  html.js .cats4__row .c4__depth { transition-delay: calc(var(--dl) + .6s); }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  html.js .cats4__row .c4__water { transform: none; transition: none; }
+  html.js .cats4__row .c4__depth { opacity: 1; transition: none; }
+}
