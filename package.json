@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "npm run secretos:local && npm run db:migrate:local && wrangler dev",
     "build": "node --env-file-if-exists=.env scripts/build.mjs",
-    "build:produccion": "npm run build -- --produccion",
+    "build:vista-previa": "npm run build -- --vista-previa",
     "preview": "npm run dev",
     "types": "wrangler types",
     "test": "node --test tests/*.test.mjs",

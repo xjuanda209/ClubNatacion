@@ -3,8 +3,8 @@
 Sitio en HTML, CSS y JavaScript con backend en Cloudflare Workers y D1:
 inscripción en línea (clase gratis y matrícula) y panel del administrador
 (`/admin`) con los datos cifrados. Guía completa en [docs/DATABASE.md](docs/DATABASE.md).
-Se publica en el Worker **sermasclubnatacion**:
-https://sermasclubnatacion.xjuancho16.workers.dev
+Se publica en el Worker **sermasclubnatacion**: https://sermasclubnatacion.com
+(dirección de prueba: https://sermasclubnatacion.xjuancho16.workers.dev)
 
 ## Estructura
 
@@ -69,9 +69,11 @@ npx wrangler login  # solo la primera vez; autoriza desde el navegador
 npm run deploy
 ```
 
-Se conserva `X-Robots-Tag: noindex`, como en el sitio actual. `npm run build:produccion`
-genera una versión indexable; para adoptarla en despliegues automáticos, cambia el
-comando de compilación en Cloudflare y en `wrangler.jsonc` a `npm run build:produccion`.
+Desde el 8 de diciembre de 2026 el sitio es público en **https://sermasclubnatacion.com**
+y Google lo puede indexar: `npm run build` genera `robots.txt`, `sitemap.xml` y el enlace
+canónico de cada página hacia el dominio. La dirección `workers.dev` sigue funcionando,
+pero con `noindex` para que Google no la muestre. `/admin` nunca se indexa.
+`npm run build:vista-previa` vuelve a bloquear todo el sitio para Google.
 
 ## Base de datos y siguiente etapa
 

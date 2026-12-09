@@ -1,7 +1,7 @@
 # Despliegue en Cloudflare Workers
 
 Worker: `sermasclubnatacion` · Cuenta: `649998aad1a7c374fbcd7820e820c434`.
-Sitio: https://sermasclubnatacion.xjuancho16.workers.dev
+Sitio: https://sermasclubnatacion.com (prueba, sin indexar: https://sermasclubnatacion.xjuancho16.workers.dev)
 Repositorio existente: https://github.com/xjuanda209/ClubNatacion
 
 ## Estado actual
@@ -70,9 +70,10 @@ de GitHub y Cloudflare en Codex es independiente de autorizar a Cloudflare para
 leer el repositorio en GitHub. Los secretos futuros se guardan en Cloudflare,
 **Settings → Variables and Secrets**, o en `.dev.vars` local, que está ignorado.
 
-El sitio conserva su modo de vista previa (`noindex`). Cuando se apruebe el lanzamiento
-indexable, usa `npm run build:produccion` tanto en Cloudflare como en el campo
-`build.command` de `wrangler.jsonc`.
+El sitio está lanzado: `npm run build` (el comando que ya usan Cloudflare y
+`wrangler.jsonc`) genera la versión indexable con `robots.txt`, `sitemap.xml` y
+canónicos hacia https://sermasclubnatacion.com. Para volver a ocultarlo de Google,
+cambia ese comando a `npm run build:vista-previa`.
 
 Documentación: [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/)
 y [configuración de compilación](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).

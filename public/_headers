@@ -1,9 +1,10 @@
 # Cabeceras del sitio (Workers Static Assets). Las respuestas de /api llevan las suyas (src/worker.mjs).
-# X-Robots-Tag: mientras sea vista previa para el cliente, Google no la indexa
-# (hay textos y direcciones por confirmar). "npm run build:produccion" quita esa línea.
-# El marcador de script-src lo reemplaza scripts/build.mjs por las huellas de los scripts en línea.
+# scripts/build.mjs reemplaza los dos marcadores en mayúsculas:
+#   - el de la primera línea de /* es "X-Robots-Tag: noindex" solo con "npm run build:vista-previa";
+#     en producción (npm run build) se quita y Google puede indexar.
+#   - el de script-src son las huellas de los scripts en línea.
 /*
-  X-Robots-Tag: noindex
+  __NOINDEX__
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
@@ -12,7 +13,11 @@
   Cross-Origin-Opener-Policy: same-origin
   Content-Security-Policy: default-src 'self'; script-src 'self' __CSP_SCRIPTS__ https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-src https://maps.google.com https://www.google.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
-# El panel y el formulario nunca se guardan en caché ni se indexan
+# La dirección de prueba de Cloudflare nunca se indexa: la oficial es sermasclubnatacion.com
+https://sermasclubnatacion.xjuancho16.workers.dev/*
+  X-Robots-Tag: noindex
+
+# El panel nunca se guarda en caché ni se indexa; el formulario se revisa en cada visita
 /admin*
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
