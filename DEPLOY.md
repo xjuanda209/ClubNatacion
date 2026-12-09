@@ -75,5 +75,20 @@ El sitio está lanzado: `npm run build` (el comando que ya usan Cloudflare y
 canónicos hacia https://sermasclubnatacion.com. Para volver a ocultarlo de Google,
 cambia ese comando a `npm run build:vista-previa`.
 
+## Dominio y Google (configurado el 8 de diciembre de 2026)
+
+Todo esto vive en el panel de Cloudflare o de Google, no en el repositorio:
+
+- **Turnstile**: el widget `sermasclubnatacion` acepta `sermasclubnatacion.com` y la
+  dirección `workers.dev`. Si cambia el dominio, agrégalo ahí o los formularios fallan
+  (error 110200).
+- **SSL/TLS → Edge Certificates → Always Use HTTPS**: activado (http → https).
+- **Rules → Redirect Rules**: `https://www.*` → `https://${1}` con 301 y la consulta
+  conservada (www → sermasclubnatacion.com).
+- **Google Search Console**: propiedad de dominio `sermasclubnatacion.com`, verificada
+  con un registro TXT `google-site-verification` en el DNS de Cloudflare. **No borres
+  ese registro**: sin él se pierde la verificación. El sitemap enviado es
+  `https://sermasclubnatacion.com/sitemap.xml`.
+
 Documentación: [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/)
 y [configuración de compilación](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
